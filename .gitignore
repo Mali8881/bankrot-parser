@@ -1,0 +1,20 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# IDE
+.idea/
+.vscode/
+
+# Selenium / Chrome profile
+selenium_profile/
+
+# Data / results
+*.xlsx
+*.tmp
+*.log
+
+# OS
+.DS_Store
+Thumbs.db

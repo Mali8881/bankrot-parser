@@ -43,21 +43,20 @@ class BankrotBazaParser:
     def get_val(self, soup, label):
         """Универсальный поиск значения по текстовой метке"""
         target = soup.find(string=re.compile(label, re.IGNORECASE))
-        if not target: return "Н/Д"
+        if not target:
+            return ""  # было "Н/Д"
 
         parent = target.find_parent()
-        # Проверяем соседний элемент (самый частый случай)
         next_sib = parent.find_next_sibling()
         if next_sib:
             return next_sib.get_text(strip=True)
 
-        # Проверяем текст внутри того же родителя
         full_text = parent.get_text(separator="|", strip=True)
         parts = [p.strip() for p in full_text.split("|") if len(p.strip()) > 1]
         for i, part in enumerate(parts):
-            if label in part and i + 1 < len(parts):
+            if label.lower() in part.lower() and i + 1 < len(parts):
                 return parts[i + 1]
-        return "Н/Д"
+        return ""  # было "Н/Д"
 
     def parse_lot_page(self, url):
         print(f"Обработка: {url}")
@@ -80,7 +79,7 @@ class BankrotBazaParser:
         # 3. Ссылки на документацию
         doc_links = [a['href'] for a in soup.find_all('a', href=True) if
                      any(ext in a['href'].lower() for ext in ['.pdf', '.zip', '.doc', '.docx'])]
-        docs_str = ", ".join(doc_links) if doc_links else "Нет"
+        docs_str = ", ".join(doc_links) if doc_links else ""
 
         # Собираем словарь по твоему ТЗ
         item = {
@@ -122,26 +121,67 @@ class BankrotBazaParser:
         filename = "full_bankrot_report.xlsx"
         df = pd.DataFrame(self.data)
 
-        writer = pd.ExcelWriter(filename, engine='xlsxwriter')
-        df.to_excel(writer, index=False, sheet_name='Данные торгов')
+        # --- чистим мусор -> пусто ---
+        bad_values = {"Н/Д", "н/д", "Нет", "нет", "отсутствует", "Отсутствует", None}
+        df = df.replace(list(bad_values), "")
 
-        workbook = writer.book
-        worksheet = writer.sheets['Данные торгов']
+        with pd.ExcelWriter(filename, engine="xlsxwriter") as writer:
+            sheet_name = "Данные торгов"
+            df.to_excel(writer, index=False, sheet_name=sheet_name)
 
-        # Настройка ширины колонок для всех новых полей
-        worksheet.set_column('A:A', 15)  # Номер лота
-        worksheet.set_column('B:B', 40)  # Название
-        worksheet.set_column('C:C', 40)  # Адрес
-        worksheet.set_column('D:F', 20)  # Цены, Шаг, Задаток
-        worksheet.set_column('G:H', 25)  # Даты
-        worksheet.set_column('I:I', 20)  # Статус
-        worksheet.set_column('J:J', 40)  # Должник
-        worksheet.set_column('K:M', 40)  # Документы и ссылки
+            workbook = writer.book
+            worksheet = writer.sheets[sheet_name]
 
-        writer.close()
-        print(f"\nОТЧЕТ ПО ВСЕМ ПУНКТАМ ТЗ СОЗДАН: {os.path.abspath(filename)}")
+            # --- стили ---
+            header_format = workbook.add_format({
+                "bold": True,
+                "border": 1,
+                "align": "center",
+                "valign": "vcenter",
+                "text_wrap": True,
+                "fg_color": "#C6EFCE",  # светло-зелёный
+            })
+
+            cell_format = workbook.add_format({
+                "border": 1,
+                "valign": "top",
+                "text_wrap": True,
+            })
+
+            rows, cols = df.shape
+
+            # --- применяем стиль к заголовкам ---
+            for col_num, col_name in enumerate(df.columns):
+                worksheet.write(0, col_num, col_name, header_format)
+
+            # --- применяем стиль к данным ---
+            for row in range(rows):
+                for col in range(cols):
+                    val = df.iat[row, col]
+                    worksheet.write(row + 1, col, "" if pd.isna(val) else val, cell_format)
+
+            # --- автофильтр ---
+            worksheet.autofilter(0, 0, rows, cols - 1)
+
+            # --- закрепить шапку ---
+            worksheet.freeze_panes(1, 0)
+
+            # --- ширины колонок ---
+            for i, col in enumerate(df.columns):
+                max_len = max(
+                    len(str(col)),
+                    *(len(str(x)) for x in df[col].astype(str))
+                )
+                worksheet.set_column(i, i, min(max_len + 2, 60))
+
+            # --- высоты строк ---
+            worksheet.set_row(0, 24)
+            for r in range(1, rows + 1):
+                worksheet.set_row(r, 38)
+
+        print(f"\nОТЧЕТ СОЗДАН: {os.path.abspath(filename)}")
 
 
 if __name__ == "__main__":
     parser = BankrotBazaParser()
-    parser.run(max_pages=6)
+    parser.run(max_pages=7)
